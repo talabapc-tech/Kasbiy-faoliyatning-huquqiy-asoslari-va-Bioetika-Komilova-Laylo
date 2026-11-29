@@ -18,7 +18,7 @@
   function put(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function uniq(a) { var s = {}; return a.filter(function (x) { return s[x] ? false : (s[x] = 1); }); }
-  function posterSrc(f) { return 'assets/plakatlar/' + f + '.jpg?v=4'; }
+  function posterSrc(f) { return 'assets/plakatlar/' + f + '.jpg?v=5'; }
 
   /* ---------- Holat ---------- */
   var dir = get('dir', 'd');
@@ -46,7 +46,7 @@
     if (loading[id]) return loading[id];
     loading[id] = new Promise(function (res) {
       var s = document.createElement('script');
-      s.src = 'assets/topics/' + id + '.js?v=4';
+      s.src = 'assets/topics/' + id + '.js?v=5';
       s.onload = function () { res(window.HUQ_T[id] || null); };
       s.onerror = function () { delete loading[id]; res(null); };
       document.head.appendChild(s);
@@ -55,8 +55,84 @@
   }
   function loadMany(ids) { return Promise.all(ids.map(loadBlock)); }
 
-  /* ---------- Faqat kunduzgi (yorqin kumuş) rejim ---------- */
-  document.documentElement.setAttribute('data-theme', 'light');
+  /* ---------- Mavzu (yorug'/qorong'i) va matn o'lchami ---------- */
+  function applyTheme() { document.documentElement.setAttribute('data-theme', get('theme', 'auto')); }
+  applyTheme();
+  var FS_MAP = { sm: 0.9, md: 1, lg: 1.12, xl: 1.24 };
+  function applyFs() { document.documentElement.style.setProperty('--fs', String(FS_MAP[get('fs', 'md')] || 1)); }
+  applyFs();
+
+  /* ---------- Alifbo almashtirish (Yangi ↔ An'anaviy eski lotin) ---------- */
+  function toOldUz(s) {
+    if (!s) return s;
+    return s.replace(/[şçöğŞÇÖĞ]/g, function (ch, idx, str) {
+      if (ch === 'ş') return 'sh';
+      if (ch === 'ç') return 'ch';
+      if (ch === 'ö') return 'oʻ';
+      if (ch === 'ğ') return 'gʻ';
+      if (ch === 'Ö') return 'Oʻ';
+      if (ch === 'Ğ') return 'Gʻ';
+      var prev = idx > 0 ? str.charAt(idx - 1) : '';
+      var next = idx + 1 < str.length ? str.charAt(idx + 1) : '';
+      var up = function (c) { return /[A-ZÖĞŞÇ]/.test(c); };
+      var lo = function (c) { return /[a-zöğşç]/.test(c); };
+      var caps = up(next) || (up(prev) && !lo(next));
+      if (ch === 'Ş') return caps ? 'SH' : 'Sh';
+      if (ch === 'Ç') return caps ? 'CH' : 'Ch';
+      return ch;
+    });
+  }
+  var alphaBusy = false;
+  function hasNoConv(node) {
+    var p = node && node.nodeType === 1 ? node : node && node.parentNode;
+    while (p && p.nodeType === 1) {
+      if (p.hasAttribute('data-no-conv') || p.tagName === 'SCRIPT' || p.tagName === 'STYLE') return true;
+      p = p.parentNode;
+    }
+    return false;
+  }
+  function convertTree(root) {
+    if (!root || get('alpha', 'new') !== 'old' || alphaBusy) return;
+    alphaBusy = true;
+    try {
+      if (root.nodeType === 3) {
+        if (!hasNoConv(root)) { var nv = toOldUz(root.nodeValue); if (nv !== root.nodeValue) root.nodeValue = nv; }
+      } else if (root.nodeType === 1) {
+        var walk = function (el) {
+          if (el.nodeType === 3) {
+            var nv = toOldUz(el.nodeValue); if (nv !== el.nodeValue) el.nodeValue = nv;
+            return;
+          }
+          if (el.nodeType !== 1 || el.hasAttribute('data-no-conv') || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return;
+          ['placeholder', 'aria-label', 'title'].forEach(function (at) {
+            var v = el.getAttribute(at);
+            if (v) { var nv = toOldUz(v); if (nv !== v) el.setAttribute(at, nv); }
+          });
+          for (var c = el.firstChild; c; c = c.nextSibling) walk(c);
+        };
+        walk(root);
+      }
+    } finally { alphaBusy = false; }
+  }
+  var origDocTitle = document.title;
+  $$('#tabbar a span, #tabbar .tb-brand b, #tabbar .tb-brand small, #tabbar .tb-foot, [data-uz-t]').forEach(function (el) { el.setAttribute('data-uz', el.textContent); });
+  $$('#viewerClose').forEach(function (el) { el.setAttribute('data-uz-al', el.getAttribute('aria-label') || ''); });
+  function syncStaticAlpha() {
+    var old = get('alpha', 'new') === 'old';
+    document.title = old ? toOldUz(origDocTitle) : origDocTitle;
+    $$('#tabbar a span, #tabbar .tb-brand b, #tabbar .tb-brand small, #tabbar .tb-foot, [data-uz-t]').forEach(function (el) { var orig = el.getAttribute('data-uz'); if (orig != null) el.textContent = old ? toOldUz(orig) : orig; });
+    $$('#viewerClose').forEach(function (el) { var orig = el.getAttribute('data-uz-al'); if (orig) el.setAttribute('aria-label', old ? toOldUz(orig) : orig); });
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(function (muts) {
+      if (get('alpha', 'new') !== 'old' || alphaBusy) return;
+      muts.forEach(function (m) {
+        if (m.type === 'characterData') convertTree(m.target);
+        else if (m.addedNodes) { for (var i = 0; i < m.addedNodes.length; i++) convertTree(m.addedNodes[i]); }
+      });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  syncStaticAlpha();
 
   /* ---------- Navigatsiya ---------- */
   function setNav(o) {
@@ -80,11 +156,13 @@
     lastDepth = depth;
     window.scrollTo(0, 0);
     closeViewer();
+    closeSheet();
     if (h[0] === 't') return renderTopic(+h[1], h[2] || 'lec');
     if (h[0] === 'tests') return renderTests();
     if (h[0] === 'final') return renderFinal();
     if (h[0] === 'glossary') return renderGlossary();
     if (h[0] === 'profile') return renderProfile();
+    if (h[0] === 'settings') return renderSettings();
     renderHome();
   }
   window.addEventListener('hashchange', route);
@@ -120,7 +198,7 @@
     html += '<div class="section-h">Özlaştiriş</div><div class="group"><a class="row" style="--inset:16px" href="#/t/' + (next ? next.n : 1) + '">' +
       '<div class="ring sm c-green" style="--p:' + pct + '"><b>' + pct + '%</b></div>' +
       '<div class="grow"><div class="t"><b>' + readN + ' / ' + ts.length + '</b> mavzu örganildi</div><div class="s">' + (next ? 'Davom ettiriş: ' + next.n + '-mavzu' : 'Barça mavzular örganildi ✓') + '</div></div>' + ic('chev', 'chev') + '</a></div>';
-    html += '<div class="section-h">' + esc(d.name) + ' (' + esc(d.groups) + ') · ' + ts.length + ' mavzu</div><div class="group">' + ts.map(topicRow).join('') + '</div>';
+    html += '<div class="section-h">' + esc(d.name) + ' (' + esc(d.groups) + ') · ' + ts.length + ' mavzu</div><div class="group"><div class="sec-grid">' + ts.map(topicRow).join('') + '</div></div>';
     html += '<div class="footer">' + esc(M.author) + ' · ' + esc(M.org) + '<br>' + esc(M.region) + ', ' + esc(M.year) + '</div>';
     view.innerHTML = html;
     bindDirSeg(view, renderHome);
@@ -199,10 +277,12 @@
     var html = '';
     ds.forEach(function (d, i) {
       html += blockHead(ds, i, t);
+      html += '<div class="lec-meta">';
       html += '<div class="card"><h3>' + ic('spark') + 'Maşğulot maqsadi</h3><p>' + esc(d.goal) + '</p></div>';
       if (d.plan && d.plan.length) html += '<div class="card"><h3>' + ic('book') + 'Maʼruza rejasi</h3><ol>' + d.plan.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ol></div>';
       if (d.know && d.know.length) html += '<div class="card"><h3>' + ic('check') + 'Öquvçi bilişi kerak</h3><ul>' + d.know.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>';
-      if (d.keywords && d.keywords.length) html += '<div class="section-h" style="margin-top:14px">Kalit sözlar</div><div class="chips" style="margin:0 4px 16px">' + d.keywords.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div>';
+      if (d.keywords && d.keywords.length) html += '<div class="card"><h3>' + ic('abc') + 'Kalit sözlar</h3><div class="chips">' + d.keywords.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join('') + '</div></div>';
+      html += '</div>';
       (d.lecture || []).forEach(function (s) { html += '<article class="lec"><h2>' + esc(s.h) + '</h2>' + s.html + '</article>'; });
       if (d.selfwork) html += '<div class="card c-green"><h3>' + ic('doc') + 'Mustaqil iş</h3><p>' + esc(d.selfwork) + '</p></div>';
     });
@@ -231,7 +311,7 @@
     var qs = shuffle(list).slice(0, limit || list.length);
     return qs.map(function (q) {
       var order = shuffle(q.o.map(function (_, i) { return i; }));
-      return { q: q.q, o: order.map(function (i) { return q.o[i]; }), a: order.indexOf(q.a) };
+      return { q: q.q, o: order.map(function (i) { return q.o[i]; }), a: order.indexOf(q.a), e: q.e || '' };
     });
   }
   function tabTest(el, t, ds) {
@@ -248,6 +328,7 @@
   function grade(p) { return p >= 86 ? ['Aʼlo!', 'green'] : p >= 71 ? ['Yaxşi', 'blue'] : p >= 56 ? ['Qoniqarli', 'orange'] : ['Mavzuni yana takrorlang', 'red']; }
   function runQuiz(el, make, onDone) {
     var qs = make(), i = 0, right = 0, wrong = [];
+    if (!qs || !qs.length) { el.innerHTML = '<div class="empty">Savollar topilmadi.</div>'; return; }
     function show() {
       if (i >= qs.length) return finish();
       var q = qs[i];
@@ -259,12 +340,19 @@
       $$('.opt', el).forEach(function (b) {
         b.onclick = function () {
           var k = +b.getAttribute('data-k');
-          if (k === q.a) right++; else wrong.push(q);
+          var ok = k === q.a;
+          if (ok) right++; else wrong.push(q);
           $$('.opt', el).forEach(function (x) {
             x.disabled = true; var kk = +x.getAttribute('data-k');
             if (kk === q.a) x.classList.add('ok'); else if (kk === k) x.classList.add('bad');
           });
-          $('#qnext', el).innerHTML = '<div class="btn-row"><button class="btn">' + (i + 1 < qs.length ? 'Keyingi savol' : 'Natijani köriş') + '</button></div>';
+          var fb = '';
+          if (!ok && get('exWrong', true)) {
+            fb = '<div class="explain bad"><b>✕ Notöğri. Töğri javob: ' + 'ABCD'[q.a] + ' — ' + esc(q.o[q.a]) + '</b>' + (q.e ? '<div style="margin-top:5px">' + esc(q.e) + '</div>' : '') + '</div>';
+          } else if (ok && get('exRight', false) && q.e) {
+            fb = '<div class="explain good"><b>✓ Töğri!</b><div style="margin-top:4px">' + esc(q.e) + '</div></div>';
+          }
+          $('#qnext', el).innerHTML = fb + '<div class="btn-row"><button class="btn">' + (i + 1 < qs.length ? 'Keyingi savol' : 'Natijani köriş') + '</button></div>';
           $('#qnext .btn', el).onclick = function () { i++; show(); };
         };
       });
@@ -275,7 +363,7 @@
       el.innerHTML = '<div class="card result c-' + g[1] + '"><div class="ring" style="--p:' + p + '"><b>' + p + '%</b></div><h2>' + g[0] + '</h2><p>' + right + ' / ' + qs.length + ' ta töğri javob</p>' +
         '<div class="btn-row"><button class="btn" id="again">Qayta topşiriş</button></div></div>' +
         (wrong.length ? '<div class="section-h">Xatolar ustida işlaş</div><div class="group">' + wrong.map(function (q) {
-          return '<div class="row" style="--inset:16px;cursor:default"><div class="grow"><div class="t">' + esc(q.q) + '</div><div class="s" style="color:var(--green)"><b>✓ ' + esc(q.o[q.a]) + '</b></div></div></div>';
+          return '<div class="row" style="--inset:16px;cursor:default"><div class="grow"><div class="t">' + esc(q.q) + '</div><div class="s" style="color:var(--green)"><b>✓ ' + esc(q.o[q.a]) + '</b></div>' + (q.e ? '<div class="s" style="color:var(--label2);margin-top:4px">' + esc(q.e) + '</div>' : '') + '</div></div>';
         }).join('') + '</div>' : '');
       $('#again', el).onclick = function () { runQuiz(el, make, onDone); };
     }
@@ -304,6 +392,7 @@
     $('#fc').onclick = function () { flashcards(el, gl, function () { tabGlossary(el, t, ds); }); };
   }
   function flashcards(el, list, back) {
+    if (!list || !list.length) { el.innerHTML = '<div class="empty">Kartoçkalar topilmadi.</div>'; return; }
     var arr = shuffle(list), i = 0;
     function show() {
       var g = arr[i];
@@ -392,7 +481,7 @@
   /* ---------- 2. Mehnat şartnomasi va sinov muddati tekşirgiçi ---------- */
   var CATS = {
     regular:  { name: 'Oddiy tibbiyot xodimi (hamşira, feldşer, farmatsevt)', prob: '3 oygaça belgilanişi mumkin', notice: '14 kalendar kun (xodim taşabbusi bilan)', note: 'ÖzR Mehnat kodeksi 129-moddaga köra umumiy dastlabki sinov muddati 3 oydan oşmasligi kerak. Vaqtinça mehnatga qobiliyatsizlik davri sinov muddatiga kirmaydi.' },
-    manager:  { name: 'Taşkilot rahbari, boş şifokor, boş hisobçi', prob: '6 oygaça belgilanişi mumkin', notice: '2 oy (rahbar) / 1 oy (örinbosar va boş hisobçi)', note: 'Mehnat kodeksi 129-modda 2-qism: taşkilot rahbarlari, ularning örinbosarlari, boş buxgalterlar va filial rahbarlari uçun sinov muddati 6 oygaça uzaytirilishi mumkin.' },
+    manager:  { name: 'Taşkilot rahbari, boş şifokor, boş hisobçi', prob: '6 oygaça belgilanişi mumkin', notice: '2 oy (rahbar) / 1 oy (örinbosar va boş hisobçi)', note: 'Mehnat kodeksi 129-modda 2-qism: taşkilot rahbarlari, ularning örinbosarlari, boş buxgalterlar va filial rahbarlari uçun sinov muddati 6 oygaça uzaytirilişi mumkin.' },
     pregnant: { name: 'Homilador ayol yoki 3 yoşgaça bolasi bor ayol', prob: 'Sinov muddati BELGILANMAYDI', notice: '14 kalendar kun (xodim taşabbusi)', note: 'Mehnat kodeksi 129-modda 3-qism: homilador ayollar hamda 3 yoşga tölmagan bolasi bor ayollarni işga qabul qilişda dastlabki sinov belgilanişi qatʼiyan taqiqlanadi.' },
     grad:     { name: 'Texnikum / OTM bitiruvçisi (birinçi marta, 3 yil içida)', prob: 'Sinov muddati BELGILANMAYDI', notice: '14 kalendar kun', note: 'Taʼlim taşkilotini tamomlagan kundan eʼtiboran 3 yil içida birinçi marta öz mutaxassisligi böyiça işga kirayotgan bitiruvçilarga dastlabki sinov belgilanmaydi.' },
     minor:    { name: '18 yoşga tölmagan xodim', prob: 'Sinov muddati BELGILANMAYDI', notice: '14 kalendar kun', note: '18 yoşga tölmagan şaxslarga dastlabki sinov belgilanmaydi, şuningdek ular uçun qisqartirilgan iş vaqti (16–18 yoş: 36 soat/hafta) va 30 kunlik taʼtil kafolatlanadi.' },
@@ -478,11 +567,11 @@
     view.innerHTML = '<div class="large-title">Testlar</div>' + dirSeg() +
       '<div class="card c-indigo" style="margin-top:12px"><h3>' + ic('shuffle') + 'Yakuniy test</h3><p class="muted">“' + esc(D().name) + '” yönalişining barça mavzularidan tasodifiy 30 ta savol.' + (fb != null ? ' Eng yaxşi natija: <b style="color:var(--label)">' + fb + '%</b>' : '') + '</p>' +
       '<div class="btn-row"><a class="btn" href="#/final">Boşlaş</a></div></div>' +
-      '<div class="section-h">Mavzular böyiça</div><div class="group">' + ts.map(function (t) {
+      '<div class="section-h">Mavzular böyiça</div><div class="group"><div class="sec-grid">' + ts.map(function (t) {
         var s = getScore(t);
         return '<a class="row c-' + t.color + '" href="#/t/' + t.n + '/test"><div class="ic">' + t.n + '</div><div class="grow"><div class="t">' + esc(t.title) + '</div></div>' +
           (s != null ? '<div class="ring sm c-' + grade(s)[1] + '" style="--p:' + s + '"><b>' + s + '</b></div>' : '<span class="val">—</span>') + ic('chev', 'chev') + '</a>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
     bindDirSeg(view, renderTests);
   }
   function dirBlocks() { var ids = []; topics().forEach(function (t) { ids = ids.concat(t.blocks); }); return uniq(ids); }
@@ -523,8 +612,12 @@
       });
       list.sort(uzCmp);
       function draw(q) {
-        q = uzNorm((q || '').trim());
-        var f = list.filter(function (g) { return !q || uzNorm(g.t).indexOf(q) >= 0 || uzNorm(g.d).indexOf(q) >= 0; });
+        var raw = (q || '').trim().toLowerCase(), norm = uzNorm(raw);
+        var f = list.filter(function (g) {
+          if (!raw) return true;
+          var hay = (g.t + ' ' + g.d).toLowerCase();
+          return hay.indexOf(raw) >= 0 || uzNorm(hay).indexOf(norm) >= 0;
+        });
         var out = '', L = '', buf = [];
         function flush() { if (buf.length) { out += '<div class="letter">' + esc(L) + '</div><div class="group">' + buf.join('') + '</div>'; buf = []; } }
         f.forEach(function (g) {
@@ -556,17 +649,101 @@
     view.innerHTML = '<div class="large-title">Natijalar</div>' + dirSeg() +
       '<div class="card" style="text-align:center;margin-top:12px;padding:22px 16px"><div class="ring c-green" style="--p:' + pct + '"><b>' + pct + '%</b></div><p style="margin:12px 0 0"><b>' + readN + ' / ' + ts.length + '</b> mavzu örganildi</p></div>' +
       '<div class="stats cols3">' + stat(sc.length + '/' + ts.length, 'Topşirilgan test', 'c-blue') + stat(avg != null ? avg + '%' : '—', 'Örtaça natija', 'c-orange') + stat(fb != null ? fb + '%' : '—', 'Yakuniy test', 'c-indigo') + '</div>' +
-      '<div class="section-h">Mavzular</div><div class="group">' + ts.map(function (t) {
+      '<div class="group" style="margin-top:12px"><a class="row c-blue" href="#/settings"><div class="ic">' + ic('gear') + '</div><div class="grow"><div class="t">Sozlamalar</div><div class="s">Alifbo, köriniş, matn ölçami, test izohlari</div></div>' + ic('chev', 'chev') + '</a></div>' +
+      '<div class="section-h">Mavzular</div><div class="group"><div class="sec-grid">' + ts.map(function (t) {
         var s = getScore(t);
         return '<a class="row c-' + t.color + '" href="#/t/' + t.n + '"><div class="ic">' + t.n + '</div><div class="grow"><div class="t">' + esc(t.title) + '</div><div class="s">' + (isRead(t) ? '<span style="color:var(--green);font-weight:600">✓ Örganilgan</span>' : 'Örganilmagan') + ' · Test: ' + (s != null ? s + '%' : '—') + '</div></div>' + ic('chev', 'chev') + '</a>';
-      }).join('') + '</div>' +
-      '<div class="section-h">Maʼlumotlar</div><div class="group"><button class="row" id="about" style="--inset:16px"><div class="grow"><div class="t">Resurs haqida</div></div>' + ic('chev', 'chev') + '</button>' +
-      '<button class="row" id="reset" style="--inset:16px"><div class="grow"><div class="t" style="color:var(--red);font-weight:600">Natijalarni tozalaş</div></div></button></div>' +
+      }).join('') + '</div></div>' +
       '<p class="section-f">Natijalar faqat şu qurilmaning brauzerida saqlanadi.</p>';
     bindDirSeg(view, renderProfile);
-    $('#about').onclick = aboutSheet;
-    $('#reset').onclick = function () {
-      if (confirm('Barça örganilgan mavzular va test natijalari öçiriladi. Davom etasizmi?')) { put('read', {}); put('score', {}); put('final', {}); renderProfile(); }
+  }
+
+  /* ======================================================
+     SOZLAMALAR
+     ====================================================== */
+  function radioRow(attr, val, title, sub, active) {
+    return '<button class="row" style="--inset:16px" ' + attr + '="' + val + '"><div class="grow"><div class="t">' + title + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div><span class="radio-dot' + (active ? ' on' : '') + '"></span></button>';
+  }
+  function switchRow(id, title, sub, on) {
+    return '<button class="row" style="--inset:16px" id="' + id + '" role="switch" aria-checked="' + (!!on) + '"><div class="grow"><div class="t">' + title + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div><span class="sw' + (on ? ' on' : '') + '"></span></button>';
+  }
+  function renderSettings() {
+    setTab('settings'); setNav({ title: 'Sozlamalar' });
+    var al = get('alpha', 'new'), th = get('theme', 'auto'), fs = get('fs', 'md');
+    var exW = get('exWrong', true), exR = get('exRight', false);
+    var isHttp = /^https?:$/.test(location.protocol);
+    var M = P.module;
+    view.innerHTML = '<div class="eyebrow">Öqiş qulayliklari</div><div class="large-title">Sozlamalar</div>' +
+      '<div class="settings-grid"><div>' +
+      '<div class="section-h">Alifbo (yozuv tizimi)</div><div class="group">' +
+      radioRow('data-al', 'new', 'Yangi özbek lotin alifbosi', 'Standart · <span data-no-conv>ş, ç, ö, ğ</span>', al === 'new') +
+      radioRow('data-al', 'old', 'Anʼanaviy (eski) lotin alifbosi', 'Öqişga qulay muqobil · <span data-no-conv>sh, ch, oʻ, gʻ</span>', al === 'old') +
+      '</div><p class="section-f">Tanlangan alifbo barça maʼruza, test, luğat, maşq va menyularga darhol qöllaniladi.</p>' +
+      '<div class="section-h">Köriniş (mavzu)</div><div class="group">' +
+      radioRow('data-th', 'auto', 'Tizim böyiça', 'Qurilma sozlamasiga moslaşadi', th === 'auto') +
+      radioRow('data-th', 'light', 'Yoruğ rejim', '', th === 'light') +
+      radioRow('data-th', 'dark', 'Qoronği rejim', '', th === 'dark') +
+      '</div>' +
+      '<div class="section-h">Matn ölçami</div><div class="group"><div class="seg-fs">' +
+      [['sm', 'Kiçik', '13px'], ['md', 'Oddiy', '15px'], ['lg', 'Katta', '17px'], ['xl', 'Juda katta', '18px']].map(function (x) {
+        return '<button data-fs="' + x[0] + '" class="' + (fs === x[0] ? 'on' : '') + '" style="font-size:' + x[2] + '">' + x[1] + '</button>';
+      }).join('') + '</div></div>' +
+      '</div><div>' +
+      '<div class="section-h">Test sozlamalari</div><div class="group">' +
+      switchRow('swExW', 'Xato javobda izoh körsatiş', 'Notöğri javob bosilganda töğri javob va qisqa izoh çiqadi', exW) +
+      switchRow('swExR', 'Töğri javobda ham izoh körsatiş', 'Bilimni mustahkamlaş uçun har savoldan keyin izoh çiqadi', exR) +
+      '</div>' +
+      (isHttp ? '<div class="section-h">Oflayn yuklab oliş</div><div class="group">' +
+        '<a class="row c-blue" href="https://github.com/talabapc-tech/Kasbiy-faoliyatning-huquqiy-asoslari-va-Bioetika-Komilova-Laylo/archive/refs/heads/main.zip" target="_blank" rel="noopener"><div class="ic">' + ic('download') + '</div><div class="grow"><div class="t">Kompyuter uçun yuklab oliş (ZIP)</div><div class="s">Arxivni yeçib, index.html ni oçing — internetsiz işlaydi</div></div>' + ic('chev', 'chev') + '</a></div>' : '') +
+      '<div class="section-h">Maʼlumotlar va zaxira</div><div class="group">' +
+      '<button class="row c-blue" id="stExp"><div class="ic">' + ic('download') + '</div><div class="grow"><div class="t">Natijalarni zaxiralaş (JSON)</div><div class="s">Örganilgan mavzular va test natijalarini faylga saqlaş</div></div>' + ic('chev', 'chev') + '</button>' +
+      '<button class="row c-teal" id="stImp"><div class="ic">' + ic('flip') + '</div><div class="grow"><div class="t">Zaxiradan tiklaş</div><div class="s">Avval saqlangan JSON faylni yuklaş</div></div>' + ic('chev', 'chev') + '</button>' +
+      '<input type="file" id="stImpF" accept="application/json,.json" hidden>' +
+      '<button class="row" style="--inset:16px" id="stRs"><div class="grow"><div class="t" style="color:var(--red);font-weight:600">Barça natijalarni tozalaş</div><div class="s">Örganilgan mavzular va test natijalari öçiriladi</div></div></button>' +
+      '</div>' +
+      '<div class="section-h">Ilova haqida</div><div class="group"><button class="row c-indigo" id="stAb"><div class="ic">' + ic('info') + '</div><div class="grow"><div class="t">Resurs haqida</div><div class="s">' + esc(M.author) + ' · ' + esc(M.org) + '</div></div>' + ic('chev', 'chev') + '</button></div>' +
+      '</div></div>';
+    $$('[data-al]', view).forEach(function (b) {
+      b.onclick = function () { put('alpha', b.getAttribute('data-al')); syncStaticAlpha(); renderSettings(); };
+    });
+    $$('[data-th]', view).forEach(function (b) {
+      b.onclick = function () { put('theme', b.getAttribute('data-th')); applyTheme(); renderSettings(); };
+    });
+    $$('[data-fs]', view).forEach(function (b) {
+      b.onclick = function () { put('fs', b.getAttribute('data-fs')); applyFs(); renderSettings(); };
+    });
+    $('#swExW').onclick = function () { put('exWrong', !get('exWrong', true)); renderSettings(); };
+    $('#swExR').onclick = function () { put('exRight', !get('exRight', false)); renderSettings(); };
+    $('#stExp').onclick = function () {
+      var snap = { app: 'huquq-bioetika-rtr', date: new Date().toISOString(), dir: dir, read: get('read', {}), score: get('score', {}), final: get('final', {}) };
+      var blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'huquq-bioetika-natijalar.json';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+    };
+    $('#stImp').onclick = function () { $('#stImpF').click(); };
+    $('#stImpF').onchange = function () {
+      var f = this.files && this.files[0]; if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var d = JSON.parse(rd.result);
+          if (!d || typeof d !== 'object') throw 0;
+          if (d.read) put('read', d.read);
+          if (d.score) put('score', d.score);
+          if (d.final) put('final', d.final);
+          openSheet('<div class="large-title" style="font-size:24px;margin-top:4px">Tiklandi</div><p class="muted">Natijalar zaxira faylidan muvaffaqiyatli tiklandi.</p><div class="btn-row"><button class="btn" data-close>Yaxşi</button></div>');
+        } catch (e) {
+          openSheet('<div class="large-title" style="font-size:24px;margin-top:4px">Xatolik</div><p class="muted">Fayl formati notöğri. Faqat şu ilovadan saqlangan JSON faylni tanlang.</p><div class="btn-row"><button class="btn gray" data-close>Yopiş</button></div>');
+        }
+      };
+      rd.readAsText(f);
+    };
+    $('#stAb').onclick = aboutSheet;
+    $('#stRs').onclick = function () {
+      openSheet('<div class="large-title" style="font-size:24px;margin-top:4px">Natijalarni tozalaysizmi?</div><p class="muted">Barça örganilgan mavzular va test natijalari öçiriladi. Sozlamalar (alifbo, mavzu, matn ölçami) saqlanib qoladi.</p>' +
+        '<div class="btn-row"><button class="btn gray" data-close>Bekor qiliş</button><button class="btn" style="background:var(--red)" id="rsOk">Tozalaş</button></div>');
+      $('#rsOk').onclick = function () { put('read', {}); put('score', {}); put('final', {}); closeSheet(); renderSettings(); };
     };
   }
 
@@ -576,6 +753,7 @@
   var viewer = $('#viewer'), vScroll = $('#viewerScroll'), vImg = $('#viewerImg');
   function openViewer(src, title) {
     vImg.src = src; vImg.alt = title; $('#viewerTitle').textContent = title;
+    convertTree($('#viewerTitle'));
     vScroll.classList.remove('zoomed'); viewer.hidden = false; document.body.style.overflow = 'hidden';
   }
   function closeViewer() { if (!viewer.hidden) { viewer.hidden = true; document.body.style.overflow = ''; vImg.removeAttribute('src'); } }
