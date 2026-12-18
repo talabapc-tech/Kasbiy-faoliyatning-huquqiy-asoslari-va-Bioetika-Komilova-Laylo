@@ -1,18 +1,23 @@
-# Kasbiy faoliyatning huquqiy asoslari va Bioetika — RTR
+# Kasbiy faoliyatning huquqiy asoslari va Bioetika
 
-“Kasbiy faoliyatning huquqiy asoslari va Bioetika” fani böyiça raqamli taʼlim resursi (RTR).
+Komilova Laylo · Şahrisabz Abu Ali ibn Sino nomidagi jamoat salomatligi texnikumi
 
-- **Muallif:** Komilova Laylo, Şahrisabz Abu Ali ibn Sino nomidagi jamoat salomatligi texnikumi
-- **Yönalişlar (2026–2027, I semestr):**
-  - `50910204` – Davolaş işi (20 mavzu)
-  - `50910402` – Farmatsiya (21 mavzu)
-  - `40910302` – Tibbiy profilaktika işi (24 mavzu)
-- **Tarkibi:** 20 ta umumiy kontent bloki, 216 ta izohli test savoli, 117 ta luğat atamasi, 20 ta infografika-plakat, 4 ta interaktiv trenajyor va vaziyatli masalalar (case-study)
-- **Sozlamalar bölimi:** Yangi (`ş, ç, ö, ğ`) ↔ anʼanaviy (`sh, ch, oʻ, gʻ`) lotin alifbosini jonli almaştiriş, yoruğ/qoronği rejim, matn ölçami, test izohlari, JSON zaxira/tiklaş va **Kompyuter uçun ZIP yuklab oliş**
-- **Dizayn:** Mobil qurilmalarda iOS uslubidagi pastki panel, kompyuterda (`≥ 960px`) alohida çap sidebar va 2 ustunli iş maydoni; internetsiz işlaydi
+Raqamli ta'lim resursi (RTR) — **Next.js** (App Router, statik eksport) versiyasi, yengil va silliq animatsiyalar bilan.
 
-## Işga tuşiriş
-`index.html` faylini brauzerda oçing. Server yoki internet talab qilinmaydi.
+- Mavzular: 20 ta (yo'nalishlar: 50910204 – Davolaş işi; 50910402 – Farmatsiya; 40910302 – Tibbiy profilaktika)
+- Test, luğat (kartochkalar), natijalar, interaktiv mashqlar, eski/yangi lotin alifbosi, qorong'i rejim
+- Natijalar faqat foydalanuvchi qurilmasida (localStorage) saqlanadi
+
+## Ishga tushirish
+
+```bash
+npm install
+npm run dev      # http://localhost:3000
+npm run build    # statik sayt -> out/
+```
 
 ## Vercel
-Statik sayt: Framework Preset — **Other**, Build Command — böş, Output Directory — `.` (ildiz papka).
+
+Framework Preset — **Next.js** (avtomatik aniqlanadi). Build: `next build`, Output: `out` (statik eksport).
+
+Oldingi statik (vanilla JS) versiya git tarixida saqlangan.
